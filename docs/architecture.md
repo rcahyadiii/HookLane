@@ -2,21 +2,22 @@
 
 ## 1. The idea
 
-**Hooklane** is a *webhooks-as-a-service* platform. SaaS companies send events to Hooklane with one API call. Hooklane delivers them reliably to their customers' endpoints: signed, retried with backoff, logged, and replayable. It's a lite version of Svix or Hookdeck.
+**Hooklane** is a _webhooks-as-a-service_ platform. SaaS companies send events to Hooklane with one API call. Hooklane delivers them reliably to their customers' endpoints: signed, retried with backoff, logged, and replayable. It's a lite version of Svix or Hookdeck.
 
 **Why this is a good portfolio piece**
 
-| Portfolio signal | Where it shows up |
-|---|---|
-| Multi-tenancy and security | Orgs, RBAC, Postgres row-level security, API keys, SSRF protection |
+| Portfolio signal             | Where it shows up                                                                   |
+| ---------------------------- | ----------------------------------------------------------------------------------- |
+| Multi-tenancy and security   | Orgs, RBAC, Postgres row-level security, API keys, SSRF protection                  |
 | Distributed-systems thinking | Transactional outbox, at-least-once delivery, idempotency, retries, circuit breaker |
-| Real SaaS mechanics | Stripe subscriptions, plan quotas, usage metering |
-| Product surface | Dashboard with event log, delivery attempts, one-click replay, test-endpoint tool |
-| Engineering maturity | ADRs, CI/CD, integration tests, load-test numbers, observability |
+| Real SaaS mechanics          | Stripe subscriptions, plan quotas, usage metering                                   |
+| Product surface              | Dashboard with event log, delivery attempts, one-click replay, test-endpoint tool   |
+| Engineering maturity         | ADRs, CI/CD, integration tests, load-test numbers, observability                    |
 
 It's also small enough for one person to finish. There are 3 deployables and 1 database, with no Kubernetes and no Kafka.
 
 **Personas**
+
 - **Developer (customer)** integrates the API and manages endpoints and keys.
 - **Org admin** manages the team and billing.
 - **End receiver** is the customer's customer, who receives signed webhooks.
@@ -24,6 +25,7 @@ It's also small enough for one person to finish. There are 3 deployables and 1 d
 ## 2. Scope
 
 **MVP (in)**
+
 1. Auth, organizations, members (roles: owner / admin / viewer).
 2. Projects (environments) with API keys (hashed, prefix-displayed, revocable).
 3. Endpoints: URL, event-type filter, signing secret (rotatable), enable/disable.
@@ -37,21 +39,21 @@ It's also small enough for one person to finish. There are 3 deployables and 1 d
 
 ## 3. Tech stack
 
-| Layer | Choice | Rationale |
-|---|---|---|
-| Language | TypeScript everywhere | One language and shared types across the monorepo |
-| Monorepo | pnpm workspaces + Turborepo | Simple and fast |
-| Dashboard | Next.js (App Router) + Tailwind + shadcn/ui | Standard, good-looking, fast to build |
-| Ingest and control API | Hono on Node | Lightweight, typed, OpenAPI via zod-openapi |
-| Worker | Node process with **pg-boss** (Postgres queue, `SKIP LOCKED`) | No Redis to operate, and the queue shares a transaction with the outbox |
-| DB | PostgreSQL 16 + Drizzle ORM | Relational integrity, RLS, partitioning |
-| Auth | Better Auth (email/password + GitHub OAuth) | Self-hosted, org plugin included |
-| Billing | Stripe (test mode) | Real subscription and webhook flow |
-| Observability | pino logs, OpenTelemetry traces, Prometheus `/metrics` | Shows ops maturity |
-| Tests | Vitest, Testcontainers (real Postgres), Playwright (e2e), k6 (load) | Realistic testing |
-| Local infra | Docker Compose (Postgres, MailHog, a mock receiver) | One command to boot |
-| CI/CD | GitHub Actions → deploy | Lint, typecheck, test, build, deploy |
-| Hosting | Neon (DB) + Fly.io (api, worker) + Vercel (web) | Free-tier friendly, live demo URL |
+| Layer                  | Choice                                                                                                          | Rationale                                                               |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Language               | TypeScript everywhere                                                                                           | One language and shared types across the monorepo                       |
+| Monorepo               | pnpm workspaces + Turborepo                                                                                     | Simple and fast                                                         |
+| Dashboard              | Next.js (App Router) + Tailwind + shadcn/ui                                                                     | Standard, good-looking, fast to build                                   |
+| Ingest and control API | Hono on Node                                                                                                    | Lightweight, typed, OpenAPI via zod-openapi                             |
+| Worker                 | Node process with **pg-boss** (Postgres queue, `SKIP LOCKED`)                                                   | No Redis to operate, and the queue shares a transaction with the outbox |
+| DB                     | PostgreSQL 16 + Drizzle ORM                                                                                     | Relational integrity, RLS, partitioning                                 |
+| Auth                   | Better Auth (email/password + GitHub OAuth)                                                                     | Self-hosted, org plugin included                                        |
+| Billing                | Stripe (test mode)                                                                                              | Real subscription and webhook flow                                      |
+| Observability          | pino logs, OpenTelemetry traces, Prometheus `/metrics`                                                          | Shows ops maturity                                                      |
+| Tests                  | Vitest against a real Postgres (Docker Compose locally, a service container in CI), Playwright (e2e), k6 (load) | Realistic testing                                                       |
+| Local infra            | Docker Compose (Postgres, MailHog, a mock receiver)                                                             | One command to boot                                                     |
+| CI/CD                  | GitHub Actions → deploy                                                                                         | Lint, typecheck, test, build, deploy                                    |
+| Hosting                | Neon (DB) + Fly.io (api, worker) + Vercel (web)                                                                 | Free-tier friendly, live demo URL                                       |
 
 ## 4. System context
 
@@ -96,6 +98,7 @@ sequenceDiagram
 ```
 
 **Key design decisions**
+
 - **Transactional outbox.** The event, delivery rows and queue jobs commit atomically, so an accepted event is never lost. pg-boss lives in the same database, so there is no dual-write problem.
 - **At-least-once delivery.** Receivers dedupe using the `webhook-id` header, which is the delivery's stable ID.
 - **Signing** follows the Standard Webhooks spec: `webhook-id`, `webhook-timestamp`, `webhook-signature` (HMAC-SHA256 over `id.timestamp.body`). Rotating a secret keeps the old one valid for 24h.
@@ -120,22 +123,23 @@ erDiagram
   ORGANIZATION ||--o{ USAGE_COUNTER : meters
 ```
 
-| Table | Notable columns |
-|---|---|
-| `organization` | id, name, slug, plan |
-| `member` | org_id, user_id, role |
-| `project` | id, org_id, name, env (`test`/`live`) |
-| `api_key` | project_id, prefix, hash (SHA-256), last_used_at, revoked_at |
-| `endpoint` | project_id, url, event_types[], secret_current, secret_previous, secret_previous_expires_at, status, consecutive_failures |
-| `event` | id, project_id, type, payload (jsonb), idempotency_key, created_at (**partitioned monthly**) |
-| `delivery` | id, event_id, endpoint_id, status (`pending`/`delivered`/`failed`), next_attempt_at, attempt_count |
-| `attempt` | delivery_id, started_at, duration_ms, response_status, response_body_snippet, error |
-| `usage_counter` | org_id, period, events_count |
-| `subscription` | org_id, stripe_customer_id, stripe_sub_id, plan, status, period_end |
+| Table             | Notable columns                                                                                                           |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `organization`    | id, name, slug, plan                                                                                                      |
+| `member`          | org_id, user_id, role                                                                                                     |
+| `project`         | id, org_id, name, env (`test`/`live`)                                                                                     |
+| `api_key`         | project_id, prefix, hash (SHA-256), last_used_at, revoked_at                                                              |
+| `endpoint`        | project_id, url, event_types[], secret_current, secret_previous, secret_previous_expires_at, status, consecutive_failures |
+| `event`           | id, org_id, project_id, type, payload (jsonb), created_at (**partitioned monthly**)                                       |
+| `idempotency_key` | project_id, key, event_id, expires_at (24h TTL; see ADR 0007)                                                             |
+| `delivery`        | id, event_id, endpoint_id, status (`pending`/`delivered`/`failed`), next_attempt_at, attempt_count                        |
+| `attempt`         | delivery_id, started_at, duration_ms, response_status, response_body_snippet, error                                       |
+| `usage_counter`   | org_id, period, events_count                                                                                              |
+| `subscription`    | org_id, stripe_customer_id, stripe_sub_id, plan, status, period_end                                                       |
 
 **Multi-tenancy:** every tenant table carries `org_id`. Postgres **RLS** policies use a per-request `SET LOCAL app.org_id`, as defence-in-depth behind application-level authorisation.
 
-**Retention:** payloads and attempts are kept 30 days (Free) or 90 days (Pro). A nightly worker job drops old partitions.
+**Retention:** payloads and attempts are kept 30 days (Free) or 90 days (Pro). A nightly worker job drops partitions older than 90 days and batch-deletes Free-plan rows older than 30 days (ADR 0007).
 
 ## 7. API surface (v1)
 
@@ -157,13 +161,13 @@ erDiagram
 
 ## 9. Non-functional targets
 
-| Concern | Target (single small instance) |
-|---|---|
-| Ingest latency | p95 < 100 ms |
-| Throughput | ≥ 200 events/s ingest, ≥ 100 deliveries/s (proved with k6, published in README) |
-| Durability | No accepted event lost, even after a worker `kill -9` (chaos test) |
-| Availability | 99.5% (demo-grade), with graceful shutdown |
-| First delivery attempt | < 2 s after ingest (p95) |
+| Concern                | Target (single small instance)                                                  |
+| ---------------------- | ------------------------------------------------------------------------------- |
+| Ingest latency         | p95 < 100 ms                                                                    |
+| Throughput             | ≥ 200 events/s ingest, ≥ 100 deliveries/s (proved with k6, published in README) |
+| Durability             | No accepted event lost, even after a worker `kill -9` (chaos test)              |
+| Availability           | 99.5% (demo-grade), with graceful shutdown                                      |
+| First delivery attempt | < 2 s after ingest (p95)                                                        |
 
 ## 10. Repo layout
 
@@ -187,34 +191,35 @@ hooklane/
 
 ## 11. ADRs to record
 
-1. Postgres-backed queue (pg-boss) vs Redis/BullMQ vs SQS
+1. Postgres-backed queue (pg-boss) vs Redis/BullMQ vs SQS (ADR 0001)
 2. Transactional outbox with at-least-once semantics
 3. RLS plus app-level authz for multi-tenancy
 4. Monthly partitioning of `event`/`attempt`
 5. Standard Webhooks signing scheme
 6. Modular monorepo with 3 deployables vs microservices
+7. Idempotency keys in their own table, and two-tier retention (found during M1; amends 2 and 4)
 
 ## 12. Milestones
 
-| # | Milestone | Done when |
-|---|---|---|
-| M0 | **Baseline** | Repo initialised, this doc and ADRs committed, tagged `baseline-v0.1` |
-| M1 | Foundation | Monorepo, Docker Compose, DB schema and migrations, CI green |
-| M2 | Auth and tenancy | Sign-up, orgs, projects, API keys, RLS tests |
-| M3 | Ingest and delivery | Events flow end to end with signing, retries and idempotency |
-| M4 | Dashboard | Event log, attempt timeline, replay |
-| M5 | Billing and quotas | Stripe checkout, quota enforcement, usage page |
-| M6 | Hardening | SSRF guard, rate limits, metrics and traces, chaos and load tests |
-| M7 | Ship | SDK, docs, live deploy, demo seed data, README with diagrams and benchmarks |
+| #     | Milestone           | Done when                                                                   |
+| ----- | ------------------- | --------------------------------------------------------------------------- |
+| M0 ✅ | **Baseline**        | Repo initialised, this doc and ADRs committed, tagged `baseline-v0.1`       |
+| M1 ✅ | Foundation          | Monorepo, Docker Compose, DB schema and migrations, CI green                |
+| M2    | Auth and tenancy    | Sign-up, orgs, projects, API keys, RLS tests                                |
+| M3    | Ingest and delivery | Events flow end to end with signing, retries and idempotency                |
+| M4    | Dashboard           | Event log, attempt timeline, replay                                         |
+| M5    | Billing and quotas  | Stripe checkout, quota enforcement, usage page                              |
+| M6    | Hardening           | SSRF guard, rate limits, metrics and traces, chaos and load tests           |
+| M7    | Ship                | SDK, docs, live deploy, demo seed data, README with diagrams and benchmarks |
 
 ## 13. Risks
 
-| Risk | Mitigation |
-|---|---|
-| Scope creep | Out-of-scope list is frozen for v1 |
+| Risk                                | Mitigation                                                               |
+| ----------------------------------- | ------------------------------------------------------------------------ |
+| Scope creep                         | Out-of-scope list is frozen for v1                                       |
 | Queue throughput limits in Postgres | Measure early in M3, and document the Redis/SQS migration path in an ADR |
-| Stripe adds time | Test mode only, with a minimal two-plan model |
-| Free-tier hosting limits | Seed-data demo mode and a cold-start note in the README |
+| Stripe adds time                    | Test mode only, with a minimal two-plan model                            |
+| Free-tier hosting limits            | Seed-data demo mode and a cold-start note in the README                  |
 
 ## 14. How I'll treat "baseline"
 

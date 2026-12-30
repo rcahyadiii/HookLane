@@ -1,0 +1,11 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "tasks": {
+    "typecheck": {},
+    "test": {
+      "cache": false,
+      "passThroughEnv": ["DATABASE_*", "MIGRATION_DATABASE_URL", "WORKER_DATABASE_URL", "TEST_*"]
+    },
+    "build": { "dependsOn": ["^build"], "outputs": ["dist/**", ".next/**"] }
+  }
+}
